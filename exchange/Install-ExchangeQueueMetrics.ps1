@@ -191,6 +191,31 @@ if ($PSCmdlet.ParameterSetName -eq "gMSA") {
         Ok "gMSA $ServiceAccount is usable on this server"
     }
     else { Write-Host "   WARN Test-ADServiceAccount is not available (no AD module); the test run below is the check." -ForegroundColor Yellow }
+
+    # Do not assume the account has the rights. The collector calls Get-Queue as the account's own Windows
+    # identity, and the read-only Exchange role groups were refused in testing; Organization Management worked.
+    # Report what the account is really a member of (directly or through nested groups). This is a warning only:
+    # the collector test below is the real check and stops the install if the account is refused.
+    try {
+        $acctSid = ([System.Security.Principal.NTAccount]$ServiceAccount).Translate([System.Security.Principal.SecurityIdentifier])
+        $acctEntry = [ADSI]"LDAP://<SID=$($acctSid.Value)>"
+        $acctEntry.RefreshCache(@("tokenGroups"))
+        $tokenSids = @($acctEntry.Properties["tokenGroups"] | ForEach-Object { [System.Security.Principal.SecurityIdentifier]::new([byte[]]$_, 0).Value })
+        $omGroup = ([adsisearcher]"(&(objectCategory=group)(cn=Organization Management))").FindOne()
+        if (-not $omGroup) {
+            Write-Host "   WARN could not find the 'Organization Management' group to check $ServiceAccount against it." -ForegroundColor Yellow
+        }
+        elseif ($tokenSids -contains [System.Security.Principal.SecurityIdentifier]::new([byte[]]$omGroup.Properties["objectsid"][0], 0).Value) {
+            Ok "$ServiceAccount is a member of Organization Management (directly or through a group)"
+        }
+        else {
+            Write-Host "   WARN $ServiceAccount is NOT in Organization Management (directly or through a nested group)." -ForegroundColor Yellow
+            Write-Host "        Get-Queue is expected to be refused ('Access is denied'). Exchange cannot add a gMSA to a role group by name:" -ForegroundColor Yellow
+            Write-Host "        put the gMSA in a security group and add that group to the Organization Management role group." -ForegroundColor Yellow
+            Write-Host "        Continuing to the collector test, which decides." -ForegroundColor Yellow
+        }
+    }
+    catch { Write-Host "   WARN could not check the account's group membership: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 else {
     $runAs = $Credential.UserName
@@ -321,7 +346,12 @@ try {
     $out = if (Test-Path -LiteralPath $testLog) { Get-Content -LiteralPath $testLog -Raw } else { "" }
     if ($code -ne 0 -or $out -notmatch 'collector\.success,[^\r\n]* gauge,1\b') {
         $tail = ($out -split "`r?`n" | Select-Object -Last 15) -join "`n"
-        Fail ("Collector test failed as $runAs (task result 0x{0:X}). Check the password (or gMSA install), 'Log on as a batch job', and Exchange role membership.`n{1}" -f $code, $tail)
+        $hint = ""
+        if ($PSCmdlet.ParameterSetName -eq "gMSA") {
+            if ($out -match 'Access is denied') { $hint = "`nExchange refused the account. Get-Queue needs the account in Organization Management (directly or through a security group); allow a few minutes after changing group membership." }
+            elseif ($code -ne 0) { $hint = "`nThe task did not run cleanly as the gMSA. Check Test-ADServiceAccount on this server and the 'Log on as a batch job' right." }
+        }
+        Fail ("Collector test failed as $runAs (task result 0x{0:X}). Check the password (or gMSA install), 'Log on as a batch job', and Exchange role membership.{2}`n{1}" -f $code, $tail, $hint)
     }
     $metricLines = @($out -split "`r?`n" | Where-Object { $_ -match '^custom\.exchange\.' })
     Ok "collector ran and produced $($metricLines.Count) metric lines"
