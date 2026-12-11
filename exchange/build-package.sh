@@ -20,7 +20,7 @@ Exchange queue and mailbox metrics for Dynatrace (offline install)
 
    .\Install-ExchangeQueueMetrics.ps1 -SkipDownload -ServiceAccount 'DOMAIN\svc-dtexch$' -ExcludeEmpty -IncludeMailboxStats
 
-   (the gMSA must exist, be installed on this server with Install-ADServiceAccount, and have Exchange read-only rights;
+   (the gMSA must exist, be installed on this server with Install-ADServiceAccount, and be in the Organization Management role group (Get-Queue is refused for read-only roles);
    see README.md in the repo)
 3. To update later, extract a newer zip over the old folder and run the same command again.
 

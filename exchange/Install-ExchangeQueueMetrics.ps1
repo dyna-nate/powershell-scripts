@@ -19,7 +19,8 @@
     A group Managed Service Account (gMSA) the task runs as, as DOMAIN\name$ (for example LAB\svc-dtexch$).
     No password is typed or stored: Active Directory manages it. Before running the installer:
     the account must exist, this server must be allowed to retrieve its password, Install-ADServiceAccount
-    must have been run on this server, and the account needs the same Exchange read-only role as -Credential.
+    must have been run on this server, and the account needs the same Exchange role as -Credential (in the lab,
+    Organization Management was needed for Get-Queue; the read-only role groups were not enough).
     Use this OR -Credential.
 .PARAMETER GitHubToken
     Optional. Not needed while the repo is public. Defaults to $env:GITHUB_TOKEN.

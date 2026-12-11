@@ -26,8 +26,10 @@ protocol, "MINT").
 - No Dynatrace API token is needed. The OneAgent forwards the metrics over its own connection.
 
 **Service account** (the account the Scheduled Task runs as)
-- Exchange permission to run `Get-Queue` (for example membership of *View-Only Organization Management* or
-  *Organization Management*).
+- Exchange permission to run `Get-Queue`. The collector loads the Exchange snap-in in the task, so the queue call
+  goes straight to the Transport service as the account's own Windows identity. In the lab, membership of
+  *View-Only Organization Management* or *Server Management* was **not** enough (`Get-Queue` failed with "Access is
+  denied"); *Organization Management* works. That is a broad role: the account can change the Exchange configuration.
 - The Windows right *Log on as a batch job* on the server.
 - Its password is stored by the Task Scheduler. Use a dedicated account.
 
@@ -44,8 +46,9 @@ New-ADServiceAccount -Name svc-dtexch -DNSHostName svc-dtexch.<domain> -Principa
 New-ADGroup -Name "DT-Exchange-Readers" -GroupScope Global -GroupCategory Security
 Add-ADGroupMember "DT-Exchange-Readers" -Members 'svc-dtexch$'
 
-# In the Exchange Management Shell (once)
-Add-RoleGroupMember "View-Only Organization Management" -Member "DT-Exchange-Readers"
+# In the Exchange Management Shell (once). Organization Management is what the collector needs for Get-Queue
+# (View-Only Organization Management and Server Management were tested and are not enough).
+Add-RoleGroupMember "Organization Management" -Member "DT-Exchange-Readers"
 
 # On each Exchange server, after a restart so it picks up the group membership
 Install-ADServiceAccount svc-dtexch
